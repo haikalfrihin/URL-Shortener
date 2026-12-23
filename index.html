@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URL shortener</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:auto;padding:20px;overflow-wrap:anywhere}
+input,button{font:inherit;padding:8px;margin:0 4px 8px 0}
+li{margin:12px 0}
+pre{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>URL shortener</h1>
+<form id="f">
+  <input id="url" type="url" placeholder="https://example.com/long-page" aria-label="Long URL" required size="36">
+  <input id="code" placeholder="Custom code (optional)" aria-label="Custom code">
+  <button>Shorten</button>
+</form>
+<p id="msg" role="status"></p>
+<ul id="list"></ul>
+<pre id="stats"></pre>
+<script>
+const $ = (id) => document.getElementById(id);
+const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+
+async function load() {
+  const links = await (await fetch('/api/links')).json();
+  $('list').replaceChildren(...links.map((l) => {
+    const li = make('li', '');
+    const a = Object.assign(make('a', `${location.origin}/${l.code}`), { href: `/${l.code}`, target: '_blank' });
+    const stats = make('button', `Stats (${l.clicks})`);
+    const del = make('button', 'Delete');
+    stats.onclick = async () => {
+      const s = await (await fetch(`/api/links/${l.code}/stats`)).json();
+      $('stats').textContent = [
+        `${s.code}: ${s.total} click(s)`,
+        '\nBy day', ...s.daily.map((d) => `${d.day}  ${d.clicks}`),
+        '\nReferrers', ...s.referrers.map((r) => `${r.referrer}  ${r.clicks}`),
+        '\nRecent', ...s.recent.map((r) => new Date(r.clicked_at).toLocaleString()),
+      ].join('\n');
+    };
+    del.onclick = async () => {
+      if (!confirm(`Delete ${l.code}?`)) return;
+      await fetch(`/api/links/${l.code}`, { method: 'DELETE' });
+      $('stats').textContent = '';
+      load();
+    };
+    li.append(a, make('div', l.url), stats, del);
+    return li;
+  }));
+}
+
+$('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const res = await fetch('/api/links', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: $('url').value, code: $('code').value.trim() }),
+  });
+  const data = await res.json();
+  $('msg').textContent = res.ok ? `Created /${data.code}` : data.error;
+  if (res.ok) e.target.reset();
+  load();
+};
+load();
+</script>
+</body>
+</html>
